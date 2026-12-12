@@ -38,8 +38,8 @@ modules:
       - type: file
         path: com.beeper.Beeper.metainfo.xml
       - type: file
-        url: https://beeper-desktop.download.beeper.com/builds/Beeper-4.3.366-x86_64.AppImage
-        sha256: aa1d919b74d722debd1bdcd61e14e639fd4439994df5e433ab902bd3f43347ee
+        url: https://beeper-desktop.download.beeper.com/builds/Beeper-4.3.418-x86_64.AppImage
+        sha256: 3828da53bb2bc3d9fc3243cfe7e266ce0e390dec2b6183e54f68c4e5c6c91236
         only-arches:
           - x86_64
         dest-filename: beeper.AppImage
