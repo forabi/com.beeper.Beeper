@@ -24,15 +24,35 @@ jobs:
       - name: Check for new Beeper version
         id: check-version
         run: |
-          # Get the redirect URL
-          NEW_URL=$(curl -sI "https://api.beeper.com/desktop/download/linux/x64/stable/com.automattic.beeper.desktop" | grep -i "location:" | awk '{print $2}' | tr -d '\r')
-          echo "new_url=${NEW_URL}" >> $GITHUB_OUTPUT
+          # Upstream calls the architectures x64/arm64, Flatpak x86_64/aarch64
+          get_new_url() {
+            curl -sI "https://api.beeper.com/desktop/download/linux/$1/stable/com.automattic.beeper.desktop" | grep -i "location:" | awk '{print $2}' | tr -d '\r'
+          }
+          get_current_url() {
+            ARCH="$1" yq '.modules[0].sources[] | select(.only-arches[0] == strenv(ARCH)) | .url' com.beeper.Beeper.yml
+          }
+          get_version() {
+            echo "$1" | grep -o 'Beeper-[0-9.]*' | cut -d'-' -f2 | sed 's/\.$//'
+          }
 
-          # Get current URL from yml
-          CURRENT_URL=$(yq '.modules[0].sources[] | select(.dest-filename == "beeper.AppImage") | .url' com.beeper.Beeper.yml)
-          echo "current_url=${CURRENT_URL}" >> $GITHUB_OUTPUT
+          NEW_URL_X86_64=$(get_new_url x64)
+          NEW_URL_AARCH64=$(get_new_url arm64)
+          CURRENT_URL_X86_64=$(get_current_url x86_64)
+          CURRENT_URL_AARCH64=$(get_current_url aarch64)
+          VERSION=$(get_version "${NEW_URL_X86_64}")
 
-          if [ "${NEW_URL}" != "${CURRENT_URL}" ]; then
+          echo "new_url_x86_64=${NEW_URL_X86_64}" >> $GITHUB_OUTPUT
+          echo "new_url_aarch64=${NEW_URL_AARCH64}" >> $GITHUB_OUTPUT
+          echo "current_url_x86_64=${CURRENT_URL_X86_64}" >> $GITHUB_OUTPUT
+          echo "current_url_aarch64=${CURRENT_URL_AARCH64}" >> $GITHUB_OUTPUT
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+
+          # Both architectures share one version in the metainfo, so wait until
+          # upstream has published the same version for both.
+          if [ -z "${VERSION}" ] || [ "${VERSION}" != "$(get_version "${NEW_URL_AARCH64}")" ]; then
+            echo "::warning::x86_64 and aarch64 versions are missing or differ, skipping"
+            echo "update_needed=false" >> $GITHUB_OUTPUT
+          elif [ "${NEW_URL_X86_64}" != "${CURRENT_URL_X86_64}" ] || [ "${NEW_URL_AARCH64}" != "${CURRENT_URL_AARCH64}" ]; then
             echo "update_needed=true" >> $GITHUB_OUTPUT
           else
             echo "update_needed=false" >> $GITHUB_OUTPUT
@@ -40,24 +60,24 @@ jobs:
 
       - name: Update version if needed
         if: steps.check-version.outputs.update_needed == 'true'
-        id: update-version
         run: |
-          # Download new version
-          curl -L "${{ steps.check-version.outputs.new_url }}" -o beeper.AppImage
+          VERSION="${{ steps.check-version.outputs.version }}"
 
-          # Calculate new SHA256
-          NEW_SHA256=$(sha256sum beeper.AppImage | awk '{print $1}')
+          # Download the new version for an architecture and update its source
+          update_source() {
+            curl -fL "$2" -o beeper.AppImage
+            SHA256=$(sha256sum beeper.AppImage | awk '{print $1}')
+            ARCH="$1" URL="$2" SHA256="${SHA256}" yq -i '
+              (.modules[0].sources[] | select(.only-arches[0] == strenv(ARCH)) | .url) = strenv(URL) |
+              (.modules[0].sources[] | select(.only-arches[0] == strenv(ARCH)) | .sha256) = strenv(SHA256)
+            ' com.beeper.Beeper.yml
+          }
 
-          # Extract version number from URL for PR
-          VERSION=$(echo "${{ steps.check-version.outputs.new_url }}" | grep -o 'Beeper-[0-9.]*' | cut -d'-' -f2 | sed 's/\.$//')
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          update_source x86_64 "${{ steps.check-version.outputs.new_url_x86_64 }}"
+          update_source aarch64 "${{ steps.check-version.outputs.new_url_aarch64 }}"
 
           # Get current date in YYYY-MM-DD format
           CURRENT_DATE=$(date +%Y-%m-%d)
-
-          # Update the YAML file using yq
-          yq -i "(.modules[0].sources[] | select(.dest-filename == \"beeper.AppImage\").url) = \"${{ steps.check-version.outputs.new_url }}\"" com.beeper.Beeper.yml
-          yq -i "(.modules[0].sources[] | select(.dest-filename == \"beeper.AppImage\").sha256) = \"${NEW_SHA256}\"" com.beeper.Beeper.yml
 
           # Update the metainfo.xml file
           xmlstarlet ed --inplace \
@@ -69,12 +89,14 @@ jobs:
         if: steps.check-version.outputs.update_needed == 'true'
         uses: peter-evans/create-pull-request@v6
         with:
-          commit-message: "Update Beeper to version ${{ steps.update-version.outputs.version }}"
-          title: "Update Beeper to version ${{ steps.update-version.outputs.version }}"
+          commit-message: "Update Beeper to version ${{ steps.check-version.outputs.version }}"
+          title: "Update Beeper to version ${{ steps.check-version.outputs.version }}"
           body: |
-            Automated update of Beeper to version ${{ steps.update-version.outputs.version }}
+            Automated update of Beeper to version ${{ steps.check-version.outputs.version }}
 
-            - New URL: ${{ steps.check-version.outputs.new_url }}
-            - Old URL: ${{ steps.check-version.outputs.current_url }}
+            - New URL (x86_64): ${{ steps.check-version.outputs.new_url_x86_64 }}
+            - Old URL (x86_64): ${{ steps.check-version.outputs.current_url_x86_64 }}
+            - New URL (aarch64): ${{ steps.check-version.outputs.new_url_aarch64 }}
+            - Old URL (aarch64): ${{ steps.check-version.outputs.current_url_aarch64 }}
           branch: update-beeper
           delete-branch: true

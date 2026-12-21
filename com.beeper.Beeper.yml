@@ -1,8 +1,8 @@
 app-id: com.beeper.Beeper
 base: org.electronjs.Electron2.BaseApp
-base-version: "24.08"
+base-version: "25.08"
 runtime: org.freedesktop.Platform
-runtime-version: "24.08"
+runtime-version: "25.08"
 sdk: org.freedesktop.Sdk
 command: beeper.sh
 separate-locales: false
@@ -42,6 +42,12 @@ modules:
         sha256: 140fb9516e9bb86f2eb3dce748aed216828d0d0d50133d3b7718a7d145223684
         only-arches:
           - x86_64
+        dest-filename: beeper.AppImage
+      - type: file
+        url: https://beeper-desktop.download.beeper.com/builds/Beeper-4.3.446-arm64.AppImage
+        sha256: bfa1160bd4fa0ab309c12621a08a38d81a595f392fc62a61b9a2eddd0b1ed023
+        only-arches:
+          - aarch64
         dest-filename: beeper.AppImage
       - type: file
         path: beeper.sh
